@@ -78,13 +78,25 @@
   </style>
 </head>
 <body>
-  <!-- PORTRAIT LOCK OVERLAY (LANDSCAPE-ONLY ENFORCEMENT) -->
-  <div id="portrait-lock-overlay" class="fixed inset-0 z-[100] bg-[#07080d] flex-col items-center justify-center p-6 text-center gap-4">
-    <div class="w-16 h-16 rounded-2xl glass-panel flex items-center justify-center text-3xl border-sky-400/50 animate-pulse">📱↻</div>
-    <div>
-      <h2 class="text-xl font-black tracking-tight text-white">LANDSCAPE MODE REQUIRED</h2>
-      <p class="text-xs text-slate-400 mt-1 max-w-xs">Rotate your device sideways to play <span class="text-sky-400 font-bold">APEX: AFTER DARK</span>.</p>
+  <!-- PORTRAIT LOCK OVERLAY (LIVE 3D SHOWROOM BACKGROUND + ROTATE PROMPT) -->
+  <div id="portrait-lock-overlay" class="fixed inset-0 z-[100] bg-gradient-to-b from-[#07080d]/65 via-[#07080d]/35 to-[#07080d]/75 backdrop-blur-[3px] flex-col items-center justify-between py-14 px-6 text-center">
+    <div class="glass-panel px-5 py-2.5 rounded-2xl border-white/15 flex items-center gap-3 shadow-xl">
+      <div class="w-2.5 h-7 rounded-full bg-gradient-to-b from-sky-400 to-rose-500"></div>
+      <div class="text-left">
+        <div class="text-lg font-black tracking-tight leading-none">APEX <span class="text-sky-400 neon-accent">AFTER DARK</span></div>
+        <div class="text-[10px] text-slate-300 font-semibold tracking-wider uppercase mt-0.5">Vespera Bay Underground</div>
+      </div>
     </div>
+
+    <div class="glass-panel p-5 rounded-3xl border-sky-400/40 max-w-xs w-full flex flex-col items-center gap-3 shadow-2xl">
+      <div class="w-14 h-14 rounded-2xl bg-sky-500/15 border border-sky-400/40 flex items-center justify-center text-2xl animate-pulse">📱↻</div>
+      <div>
+        <h2 class="text-lg font-black tracking-tight text-white">LANDSCAPE MODE REQUIRED</h2>
+        <p class="text-xs text-slate-300 mt-1">Rotate your device sideways to drive and customize your car.</p>
+      </div>
+    </div>
+
+    <div class="text-[11px] font-semibold text-slate-300/80 tracking-wide uppercase">Showroom Live Preview</div>
   </div>
   <!-- 3D Canvas Container -->
   <div id="webgl-container"></div>
@@ -4104,8 +4116,9 @@
           APP.garageRotY += dt * 0.22;
           APP.hubCarMesh.rotation.y = APP.garageRotY;
         }
+        const isPortrait = window.innerHeight > window.innerWidth;
         const isShort = window.innerHeight <= 540;
-        const zoomFactor = (APP.mode === 'garage' && APP.garageZoomed) ? 0.65 : 1.0;
+        const zoomFactor = (APP.mode === 'garage' && APP.garageZoomed) ? 0.65 : (isPortrait ? 1.25 : 1.0);
         const camDist = (APP.mode === 'garage' ? (isShort ? 6.4 : 6.0) : 6.6) * zoomFactor;
         APP.camera.position.set(0, (APP.mode === 'garage' ? 1.85 : 2.15) * (APP.garageZoomed ? 0.78 : 1.0), camDist);
         APP.camera.lookAt(0, APP.mode === 'garage' ? -0.65 : 0.65, 0);
