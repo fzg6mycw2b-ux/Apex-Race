@@ -825,6 +825,70 @@
   function writeSave() {
     try { localStorage.setItem('apex_after_dark_save_v1', JSON.stringify(SAVE)); } catch (e) {}
   }
+
+  // IndexedDB Binary Store for .GLB Files (persists across iOS/Android PWA restarts!)
+  const GLB_DB = {
+    dbPromise: null,
+    open() {
+      if (this.dbPromise) return this.dbPromise;
+      this.dbPromise = new Promise((resolve, reject) => {
+        try {
+          const req = indexedDB.open('apex_glb_store_v1', 1);
+          req.onupgradeneeded = e => {
+            const db = e.target.result;
+            if (!db.objectStoreNames.contains('models')) db.createObjectStore('models');
+          };
+          req.onsuccess = e => resolve(e.target.result);
+          req.onerror = e => reject(e.target.error);
+        } catch (err) { reject(err); }
+      });
+      return this.dbPromise;
+    },
+    async put(key, fileOrBlob) {
+      try {
+        const db = await this.open();
+        const buf = await fileOrBlob.arrayBuffer();
+        await new Promise((res, rej) => {
+          const tx = db.transaction('models', 'readwrite');
+          tx.objectStore('models').put({ buf, name: fileOrBlob.name || 'model.glb', type: fileOrBlob.type || 'model/gltf-binary' }, key);
+          tx.oncomplete = () => res();
+          tx.onerror = e => rej(e.target.error);
+        });
+      } catch (e) {}
+    },
+    async del(key) {
+      try {
+        const db = await this.open();
+        await new Promise((res, rej) => {
+          const tx = db.transaction('models', 'readwrite');
+          tx.objectStore('models').delete(key);
+          tx.oncomplete = () => res();
+          tx.onerror = e => rej(e.target.error);
+        });
+      } catch (e) {}
+    },
+    async loadAll() {
+      try {
+        const db = await this.open();
+        return await new Promise((res, rej) => {
+          const tx = db.transaction('models', 'readonly');
+          const store = tx.objectStore('models');
+          const out = {};
+          const curReq = store.openCursor();
+          curReq.onsuccess = e => {
+            const cursor = e.target.result;
+            if (cursor) {
+              out[cursor.key] = cursor.value;
+              cursor.continue();
+            } else {
+              res(out);
+            }
+          };
+          curReq.onerror = e => rej(e.target.error);
+        });
+      } catch (e) { return {}; }
+    }
+  };
   function getCarConfig(carId) {
     if (!SAVE.carConfigs[carId]) {
       const car = CARS.find(c => c.id === carId) || CARS[0];
@@ -3724,35 +3788,41 @@
       showToast(SAVE.settings.useOppGlb ? (APP.oppGlbList.length ? `Opponents using ${APP.oppGlbList.length} custom GLB(s)` : 'Opponents using built-in GLB (or tap + Opp .GLB)') : 'Opponents using fast procedural cars', 'info');
     };
     document.getElementById('btn-garage-glb').onclick = () => document.getElementById('input-glb-file').click();
-    document.getElementById('input-glb-file').onchange = e => {
+    document.getElementById('input-glb-file').onchange = async e => {
       const file = e.target.files && e.target.files[0];
       if (!file) return;
       const objUrl = URL.createObjectURL(file);
       delete GLB_CACHE[objUrl];
       const car = CARS.find(c => c.id === garageInspectCarId) || CARS[0];
       car.glbUrl = objUrl;
+      await GLB_DB.put('car_' + car.id, file);
       refreshShowroomCar(car.id);
       renderGarage();
-      showToast(`Loaded ${file.name} onto ${car.brand} ${car.name}`, 'success');
+      showToast(`Saved ${file.name} onto ${car.brand} ${car.name}`, 'success');
       e.target.value = '';
     };
     document.getElementById('btn-garage-opp-glb').onclick = () => document.getElementById('input-opp-glb-file').click();
-    document.getElementById('input-opp-glb-file').onchange = e => {
+    document.getElementById('input-opp-glb-file').onchange = async e => {
       const files = Array.from(e.target.files || []);
       if (!files.length) return;
-      files.forEach(file => {
+      for (const file of files) {
         const objUrl = URL.createObjectURL(file);
         delete GLB_CACHE[objUrl];
         APP.oppGlbList.push(objUrl);
-      });
+      }
       if (APP.oppGlbList.length > 3) APP.oppGlbList = APP.oppGlbList.slice(-3);
+      // Persist last up to 3 uploaded files into opp_0..opp_2 slots
+      for (let idx = 0; idx < Math.min(3, files.length); idx++) {
+        await GLB_DB.put('opp_' + idx, files[idx]);
+      }
       SAVE.settings.useOppGlb = true;
       writeSave();
       syncOppGlbBtn();
-      showToast(`Added ${files.length} opponent GLB(s) (${APP.oppGlbList.length} active)`, 'success');
+      if (APP.garageTab === 'glb') renderGarageTabBody();
+      showToast(`Saved ${files.length} opponent GLB(s) (${APP.oppGlbList.length} active)`, 'success');
       e.target.value = '';
     };
-    document.getElementById('input-opp-slot-file').onchange = e => {
+    document.getElementById('input-opp-slot-file').onchange = async e => {
       const file = e.target.files && e.target.files[0];
       if (!file) return;
       const idx = APP.pendingOppSlot || 0;
@@ -3760,11 +3830,12 @@
       delete GLB_CACHE[objUrl];
       if (!APP.oppGlbList) APP.oppGlbList = [];
       APP.oppGlbList[idx] = objUrl;
+      await GLB_DB.put('opp_' + idx, file);
       SAVE.settings.useOppGlb = true;
       writeSave();
       syncOppGlbBtn();
       if (APP.garageTab === 'glb') renderGarageTabBody();
-      showToast(`Opponent ${idx + 1} set to ${file.name}`, 'success');
+      showToast(`Saved Opponent ${idx + 1}: ${file.name}`, 'success');
       e.target.value = '';
     };
     document.getElementById('btn-garage-zoom').onclick = () => {
@@ -4104,6 +4175,34 @@
     bindEvents();
     initShowroomScene();
     updateHubUI();
+
+    // Restore saved custom .GLB models from IndexedDB across app restarts
+    GLB_DB.loadAll().then(entries => {
+      let restoredCars = 0, restoredOpps = 0;
+      if (!APP.oppGlbList) APP.oppGlbList = [];
+      Object.keys(entries).forEach(key => {
+        const rec = entries[key];
+        if (!rec || !rec.buf) return;
+        const blob = new Blob([rec.buf], { type: rec.type || 'model/gltf-binary' });
+        const objUrl = URL.createObjectURL(blob);
+        if (key.startsWith('car_')) {
+          const carId = key.slice(4);
+          const car = CARS.find(c => c.id === carId);
+          if (car) { car.glbUrl = objUrl; restoredCars++; }
+        } else if (key.startsWith('opp_')) {
+          const idx = parseInt(key.slice(4), 10);
+          if (!isNaN(idx) && idx >= 0 && idx < 3) {
+            APP.oppGlbList[idx] = objUrl;
+            restoredOpps++;
+          }
+        }
+      });
+      if (restoredCars > 0) refreshShowroomCar(SAVE.selectedCarId);
+      if (restoredOpps > 0) {
+        const b = document.getElementById('btn-garage-glb-target');
+        if (b && SAVE.settings.useOppGlb) b.textContent = `Opp GLB: ON (${APP.oppGlbList.filter(Boolean).length})`;
+      }
+    });
 
     let lastTime = performance.now();
     function animate(now) {
