@@ -639,7 +639,7 @@
     { id: 'affalterbach_gt', brand: 'Affalterbach', name: 'GT-R V8', cat: 'Sports Car', price: 110000, drive: 'FR', hp: 577, weight: 1630, topSpeed: 318, accel: 3.3, handling: 8.3, braking: 8.4, engineType: 'v8', bodyStyle: 'long_hood', dims: [1.98, 1.28, 4.55], defaultColor: '#10b981', desc: 'Long-hood V8 grand tourer with thunderous torque and wide-track stability.' },
 
     // High-Performance Sedans
-    { id: 'milano_qv', glbUrl: GLB_SPORTS, brand: 'Milano', name: 'Quadrifoglio V6', cat: 'Performance Sedan', price: 62000, drive: 'RWD', hp: 505, weight: 1620, topSpeed: 307, accel: 3.7, handling: 8.1, braking: 7.9, engineType: 'v6', bodyStyle: 'sedan_sport', dims: [1.87, 1.42, 4.64], defaultColor: '#dc2626', desc: 'Italian twin-turbo V6 sport sedan with expressive steering and lively rear balance.' },
+    { id: 'milano_qv', brand: 'Milano', name: 'Quadrifoglio V6', cat: 'Performance Sedan', price: 62000, drive: 'RWD', hp: 505, weight: 1620, topSpeed: 307, accel: 3.7, handling: 8.1, braking: 7.9, engineType: 'v6', bodyStyle: 'sedan_sport', dims: [1.87, 1.42, 4.64], defaultColor: '#dc2626', desc: 'Italian twin-turbo V6 sport sedan with expressive steering and lively rear balance.' },
     { id: 'bavaria_m300', brand: 'Bavaria', name: 'M300 Comp', cat: 'Performance Sedan', price: 68000, drive: 'RWD', hp: 503, weight: 1710, topSpeed: 290, accel: 3.6, handling: 7.9, braking: 7.8, engineType: 'inline6', bodyStyle: 'sedan_box', dims: [1.90, 1.43, 4.79], defaultColor: '#22c55e', desc: 'Flared-arch four-door bruiser engineered for aggressive street sprints.' },
     { id: 'cadence_ct5', brand: 'Cadence', name: 'CT5 Blackwing', cat: 'Performance Sedan', price: 74000, drive: 'RWD', hp: 668, weight: 1860, topSpeed: 322, accel: 3.5, handling: 7.5, braking: 7.8, engineType: 'v8', bodyStyle: 'sedan_luxury', dims: [1.89, 1.44, 4.95], defaultColor: '#1e293b', desc: 'Supercharged V8 luxury sedan with monstrous straight-line punch and smoky slides.' },
     { id: 'ingolstadt_rs6', brand: 'Ingolstadt', name: 'RS6 Avant', cat: 'Performance Sedan', price: 92000, drive: 'AWD', hp: 621, weight: 2050, topSpeed: 305, accel: 3.2, handling: 7.8, braking: 8.0, engineType: 'v8', bodyStyle: 'wagon', dims: [1.95, 1.46, 4.99], defaultColor: '#475569', desc: 'Widebody AWD performance estate that devours rain-soaked expressways.' },
@@ -4173,12 +4173,11 @@
     }, { once: true });
 
     bindEvents();
-    initShowroomScene();
     updateHubUI();
 
-    // Restore saved custom .GLB models from IndexedDB across app restarts
+    // Restore saved custom .GLB models from IndexedDB BEFORE building the showroom car
     GLB_DB.loadAll().then(entries => {
-      let restoredCars = 0, restoredOpps = 0;
+      let restoredOpps = 0;
       if (!APP.oppGlbList) APP.oppGlbList = [];
       Object.keys(entries).forEach(key => {
         const rec = entries[key];
@@ -4188,7 +4187,7 @@
         if (key.startsWith('car_')) {
           const carId = key.slice(4);
           const car = CARS.find(c => c.id === carId);
-          if (car) { car.glbUrl = objUrl; restoredCars++; }
+          if (car) car.glbUrl = objUrl;
         } else if (key.startsWith('opp_')) {
           const idx = parseInt(key.slice(4), 10);
           if (!isNaN(idx) && idx >= 0 && idx < 3) {
@@ -4197,11 +4196,14 @@
           }
         }
       });
-      if (restoredCars > 0) refreshShowroomCar(SAVE.selectedCarId);
+      initShowroomScene();
+      if (APP.mode === 'garage') renderGarage();
       if (restoredOpps > 0) {
         const b = document.getElementById('btn-garage-glb-target');
         if (b && SAVE.settings.useOppGlb) b.textContent = `Opp GLB: ON (${APP.oppGlbList.filter(Boolean).length})`;
       }
+    }).catch(() => {
+      initShowroomScene();
     });
 
     let lastTime = performance.now();
